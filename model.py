@@ -1267,8 +1267,119 @@ def pre_layernorm_sublayer_forward(x, ln_params, sublayer_fn, sublayer_params):
         }
     }
 
-# Step 138 - transformer_block_forward (not yet solved)
-# TODO: implement
+# Step 138 - transformer_block_forward
+def transformer_block_forward(x, block_params):
+    """Run one pre-LN Transformer block forward.
+
+    Args:
+        x: ndarray of shape (B, T, d_model).
+        block_params: dict with keys 'ln1', 'attn', 'ln2', 'ffn'.
+
+    Returns:
+        dict with 'y' (B, T, d_model) and 'cache' with keys
+        'attn_branch' and 'ffn_branch'.
+    """
+    # TODO: compose pre-LN attention sublayer then pre-LN FFN sublayer with residuals
+    B, T, d_model = x.shape
+
+    # ========== Attention branch: Pre-LN ==========
+
+    ln1 = layernorm_forward_affine(
+        x,
+        **block_params['ln1']
+            )
+
+    x_norm = ln1['y']
+    attn_params = block_params['attn']
+
+    # Q, K, V projections
+    Q = x_norm @ attn_params['Wq']
+    K = x_norm @ attn_params['Wk']
+    V = x_norm @ attn_params['Wv']
+
+    # Split into heads
+    num_heads = attn_params.get('num_heads', 2)
+    d_head = d_model // num_heads
+
+    Q = Q.reshape(B, T, num_heads, d_head).transpose(0, 2, 1, 3)
+    K = K.reshape(B, T, num_heads, d_head).transpose(0, 2, 1, 3)
+    V = V.reshape(B, T, num_heads, d_head).transpose(0, 2, 1, 3)
+
+    # Scaled dot-product causal attention
+    scores = Q @ K.transpose(0, 1, 3, 2) / np.sqrt(d_head)
+
+    causal_mask = np.tril(np.ones((T, T), dtype=bool))
+    scores = np.where(causal_mask[None, None, :, :], scores, -1e9)
+
+    scores = scores - np.max(scores, axis=-1, keepdims=True)
+    attn_weights = np.exp(scores)
+    attn_weights /= np.sum(attn_weights, axis=-1, keepdims=True)
+
+    head_outputs = attn_weights @ V
+
+    # Merge heads
+    merged = head_outputs.transpose(0, 2, 1, 3).reshape(B, T, d_model)
+
+    # Output projection
+    attn_out = multihead_output_projection_forward(
+        merged,
+        attn_params['Wo'],
+        attn_params['bo']
+    )
+
+    x1 = residual_forward(x, attn_out['out'])
+
+    attn_cache = {
+        'x': x,
+        'ln_cache': ln1['cache'],
+        'Q': Q,
+        'K': K,
+        'V': V,
+        'attn_weights': attn_weights,
+        'merged': merged,
+        'output_projection_cache': attn_out['cache']
+    }
+
+    # ========== FFN branch: Pre-LN ==========
+
+    ln2 = layernorm_forward_affine(
+        x1,
+        **block_params['ln2']
+            )
+
+    ffn_params = block_params['ffn']
+
+    linear1 = ffn_linear_one_forward(
+        ln2['y'],
+        ffn_params['w1'],
+        ffn_params['b1']
+    )
+
+    a1, activation_cache = ffn_activation_forward(linear1['h1'])
+
+    linear2 = ffn_linear_two_forward(
+        a1,
+        ffn_params['w2'],
+        ffn_params['b2']
+    )
+
+    y = residual_forward(x1, linear2['h2'])
+
+    ffn_cache = {
+        'x': x1,
+        'ln_cache': ln2['cache'],
+        'linear1_cache': linear1['cache'],
+        'activation_cache': activation_cache,
+        'linear2_cache': linear2['cache']
+    }
+
+    return {
+        'y': y,
+        'cache': {
+            'attn_branch': attn_cache,
+            'ffn_branch': ffn_cache
+        }
+    }
 
 # Step 139 - transformer_block_backward (not yet solved)
 # TODO: implement
