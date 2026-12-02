@@ -1381,8 +1381,89 @@ def transformer_block_forward(x, block_params):
         }
     }
 
-# Step 139 - transformer_block_backward (not yet solved)
-# TODO: implement
+# Step 139 - transformer_block_backward
+def transformer_block_backward(d_y, cache, block_params):
+    """Backward pass for a pre-LN Transformer block.
+
+    Args:
+        d_y: upstream gradient w.r.t. block output, shape (B, T, D).
+        cache: dict from transformer_block_forward, with keys 'attn_branch' and 'ffn_branch'.
+        block_params: nested dict with keys 'ln1', 'attn', 'ln2', 'ffn'.
+
+    Returns:
+        (d_x, grads) where d_x has shape (B, T, D) and grads is a nested dict
+        with keys 'ln1', 'ln2', 'attn', 'ffn' mirroring block_params.
+    """
+    # Tip: recover x from cache['attn_branch']['x'] and call _complete_block_cache(x, block_params)
+    # to guarantee every field the backward helpers need is present, no matter what the forward saved.
+    # TODO: reverse the FFN branch then the attention branch, summing residual + sublayer gradients
+    # Recover complete cache
+    x = cache['attn_branch']['x']
+    complete_cache = _complete_block_cache(x, block_params)
+
+    attn_branch = complete_cache['attn_branch']
+    ffn_branch = complete_cache['ffn_branch']
+
+    # =====================================
+    # 1. Backward through FFN branch
+    # y = h1 + FFN(LN2(h1))
+    # =====================================
+
+    # Backward through FFN sublayer
+    d_ffn_z, ffn_grads = _ffn_sublayer_backward(
+        d_y,
+        ffn_branch['sublayer_cache'],
+        block_params['ffn']
+    )
+
+    # Backward through LN2
+    d_ffn_ln, d_gamma2, d_beta2 = layernorm_backward_affine(
+        d_ffn_z,
+        ffn_branch['ln_cache']
+    )
+
+    # Residual skip + sublayer gradient
+    d_h1 = d_y + d_ffn_ln
+
+    # =====================================
+    # 2. Backward through Attention branch
+    # h1 = x + Attn(LN1(x))
+    # =====================================
+
+    # Backward through attention sublayer
+    d_attn_z, attn_grads = _attn_sublayer_backward(
+        d_h1,
+        attn_branch['sublayer_cache'],
+        block_params['attn']
+    )
+
+    # Backward through LN1
+    d_attn_ln, d_gamma1, d_beta1 = layernorm_backward_affine(
+        d_attn_z,
+        attn_branch['ln_cache']
+    )
+
+    # Residual skip + sublayer gradient
+    d_x = d_h1 + d_attn_ln
+
+    # =====================================
+    # 3. Assemble parameter gradients
+    # =====================================
+
+    grads = {
+        'ln1': {
+            'gamma': d_gamma1,
+            'beta': d_beta1
+        },
+        'ln2': {
+            'gamma': d_gamma2,
+            'beta': d_beta2
+        },
+        'attn': attn_grads,
+        'ffn': ffn_grads
+    }
+
+    return d_x, grads
 
 # Step 140 - stack_transformer_blocks (not yet solved)
 # TODO: implement
