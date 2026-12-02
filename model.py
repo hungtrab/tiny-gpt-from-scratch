@@ -1145,8 +1145,13 @@ def multihead_reshape_transpose_backward(d_merged, shape_info):
     # TODO: undo the merge/transpose/reshape chain from the forward pass
     return transpose_heads_to_front(reshape_to_heads(d_merged, shape_info['n_heads'], shape_info['d_head']))
 
-# Step 131 - ffn_linear_one_forward (not yet solved)
-# TODO: implement
+# Step 131 - ffn_linear_one_forward
+def ffn_linear_one_forward(x, w1, b1):
+    """First FFN linear: lift (B, T, d_model) up to (B, T, d_ff) and add bias."""
+    # TODO: apply the first FFN linear that expands d_model to d_ff
+    return {'h1': bias_add_forward(linear_forward(x, w1)['y'], b1)['y'],
+    'cache': {'x': x, 'w1': w1}
+    }
 
 # Step 132 - ffn_activation_forward (not yet solved)
 # TODO: implement
