@@ -1139,8 +1139,11 @@ def multihead_output_projection_forward(merged, w_out, b_out):
     # TODO: project merged through w_out, add b_out, and stash inputs in the cache.
     return {'out': merged @ w_out + b_out, 'cache': {'merged': merged, 'w_out': w_out}}
 
-# Step 130 - multihead_reshape_transpose_backward (not yet solved)
-# TODO: implement
+# Step 130 - multihead_reshape_transpose_backward
+def multihead_reshape_transpose_backward(d_merged, shape_info):
+    """Invert merge_heads_to_d_model to recover (B, n_heads, T, d_head) gradients."""
+    # TODO: undo the merge/transpose/reshape chain from the forward pass
+    return transpose_heads_to_front(reshape_to_heads(d_merged, shape_info['n_heads'], shape_info['d_head']))
 
 # Step 131 - ffn_linear_one_forward (not yet solved)
 # TODO: implement
