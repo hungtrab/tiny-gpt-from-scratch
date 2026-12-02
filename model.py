@@ -933,8 +933,18 @@ def output_projection_backward(d_proj, cache):
     d_out = d_proj.shape[-1]
     return {'d_attn_out': matmul(d_proj, transpose_matrix(cache['w_o'])), 'dw_o': (matmul(transpose_matrix(cache['attn_out'].reshape(-1, d_in)), d_proj.reshape(-1, d_out)))}
 
-# Step 111 - attention_value_backward (not yet solved)
-# TODO: implement
+# Step 111 - attention_value_backward
+import numpy as np
+
+def attention_value_backward(d_attn_out, cache):
+    """Backprop through out = attn @ V.
+
+    d_attn_out: (B, T, d_head) upstream gradient w.r.t. attention output.
+    cache: dict with 'attn' of shape (B, T, T) and 'v' of shape (B, T, d_head).
+    Returns dict with 'd_attn' (B, T, T) and 'd_v' (B, T, d_head).
+    """
+    # TODO: backprop through out = attn @ V to obtain gradients for attn and V.
+    return {'d_attn': d_attn_out @ cache['v'].mT, 'd_v': cache['attn'].mT @ d_attn_out}
 
 # Step 112 - masked_softmax_backward (not yet solved)
 # TODO: implement
