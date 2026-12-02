@@ -1235,8 +1235,37 @@ def residual_backward(d_y):
     d_out = d_y.copy()
     return d_x, d_out
 
-# Step 137 - pre_layernorm_sublayer_forward (not yet solved)
-# TODO: implement
+# Step 137 - pre_layernorm_sublayer_forward
+def pre_layernorm_sublayer_forward(x, ln_params, sublayer_fn, sublayer_params):
+    # TODO: apply LayerNorm to x, run sublayer_fn on the result, then residual-add back to x.
+    # 1. LayerNorm
+    ln_result = layernorm_forward_affine(
+        x,
+        **ln_params,
+        eps=1e-5
+    )
+
+    x_norm = ln_result['y']
+    ln_cache = ln_result['cache']
+
+    # 2. Sublayer
+    sublayer_result = sublayer_fn(x_norm, sublayer_params)
+
+    sublayer_out = sublayer_result['y']
+    sublayer_cache = sublayer_result['cache']
+
+    # 3. Residual connection (use original x)
+    y = residual_forward(x, sublayer_out)
+
+    # 4. Return output and caches
+    return {
+        'y': y,
+        'cache': {
+            'x': x,
+            'ln_cache': ln_cache,
+            'sublayer_cache': sublayer_cache
+        }
+    }
 
 # Step 138 - transformer_block_forward (not yet solved)
 # TODO: implement
