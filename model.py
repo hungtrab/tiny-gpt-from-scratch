@@ -1172,8 +1172,54 @@ def ffn_linear_two_forward(a1, w2, b2):
     # TODO: project a1 (B, T, d_ff) down to (B, T, d_model) using w2 and b2, return h2 and cache
     return {'h2': a1@w2+b2, 'cache': {'a1': a1, 'w2': w2}}
 
-# Step 134 - ffn_backward (not yet solved)
-# TODO: implement
+# Step 134 - ffn_backward
+def ffn_backward(d_out, cache):
+    """Backprop through linear2 -> ReLU -> linear1 of the FFN.
+
+    cache keys: 'x', 'w1', 'h1', 'a1', 'w2'.
+    Returns dict with keys: 'dx', 'dw1', 'db1', 'dw2', 'db2'.
+    """
+    # TODO: route d_out back through linear2, ReLU, and linear1 to get input and param grads
+    x = cache['x']
+    w1 = cache['w1']
+    h1 = cache['h1']
+    a1 = cache['a1']
+    w2 = cache['w2']
+
+    # Flatten (B, T, D) -> (B*T, D)
+    x_flat = x.reshape(-1, x.shape[-1])
+    h1_flat = h1.reshape(-1, h1.shape[-1])
+    a1_flat = a1.reshape(-1, a1.shape[-1])
+    dout_flat = d_out.reshape(-1, d_out.shape[-1])
+
+    # Linear 2 backward
+    linear2_cache = {'x': a1_flat, 'w': w2}
+
+    da1_flat = linear_backward_dx(dout_flat, linear2_cache)
+    dw2 = linear_backward_dw(dout_flat, linear2_cache)
+    db2 = bias_add_backward_db(dout_flat, {})
+
+    # ReLU backward
+    relu_cache = {'x': h1_flat}
+    dh1_flat = relu_backward(da1_flat, relu_cache)
+
+    # Linear 1 backward
+    linear1_cache = {'x': x_flat, 'w': w1}
+
+    dx_flat = linear_backward_dx(dh1_flat, linear1_cache)
+    dw1 = linear_backward_dw(dh1_flat, linear1_cache)
+    db1 = bias_add_backward_db(dh1_flat, {})
+
+    # Restore original input shape
+    dx = dx_flat.reshape(x.shape)
+
+    return {
+        'dx': dx,
+        'dw1': dw1,
+        'db1': db1,
+        'dw2': dw2,
+        'db2': db2
+    }
 
 # Step 135 - residual_forward (not yet solved)
 # TODO: implement
