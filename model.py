@@ -1167,8 +1167,10 @@ def ffn_activation_forward(h1):
     # TODO: apply ReLU activation in the FFN hidden layer and cache h1
     return relu_forward(h1)['y'], {'h1': h1}
 
-# Step 133 - ffn_linear_two_forward (not yet solved)
-# TODO: implement
+# Step 133 - ffn_linear_two_forward
+def ffn_linear_two_forward(a1, w2, b2):
+    # TODO: project a1 (B, T, d_ff) down to (B, T, d_model) using w2 and b2, return h2 and cache
+    return {'h2': a1@w2+b2, 'cache': {'a1': a1, 'w2': w2}}
 
 # Step 134 - ffn_backward (not yet solved)
 # TODO: implement
