@@ -1759,8 +1759,37 @@ def full_model_backward(d_logits, caches, model_params):
 
     return grads
 
-# Step 147 - initialize_adam_moments (not yet solved)
-# TODO: implement
+# Step 147 - initialize_adam_moments
+import numpy as np
+
+def initialize_adam_moments(model_params):
+    """Allocate zeroed Adam first- and second-moment buffers matching model_params."""
+    # TODO: walk the nested parameter dict and build parallel (m, v) zero buffers
+    if isinstance(model_params, dict):
+        m = {}
+        v = {}
+
+        for key, value in model_params.items():
+            m[key], v[key] = initialize_adam_moments(value)
+
+        return m, v
+
+    elif isinstance(model_params, list):
+        m = []
+        v = []
+
+        for value in model_params:
+            m_item, v_item = initialize_adam_moments(value)
+            m.append(m_item)
+            v.append(v_item)
+
+        return m, v
+
+    elif isinstance(model_params, np.ndarray):
+        return np.zeros_like(model_params), np.zeros_like(model_params)
+
+    else:
+        return model_params, model_params
 
 # Step 148 - initialize_adam_step_counter (not yet solved)
 # TODO: implement
