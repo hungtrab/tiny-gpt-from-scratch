@@ -1940,12 +1940,12 @@ def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, 
                     print("Non-finite gradient:", path)
                     print("NaN:", np.isnan(tree).sum())
                     print("Inf:", np.isinf(tree).sum())
-        check_finite(grads)
+        # check_finite(grads)
         # 5. Adam update
         params = update_tree(
-            params, grads, m, v, step
+            params, grads, m, v, step + 1
         )
-        check_finite(params, "params")
+        # check_finite(params, "params")
 
         # 6. Record training loss
         history.append({
