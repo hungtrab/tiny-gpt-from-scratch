@@ -750,13 +750,15 @@ def layernorm_backward_full(dy, cache):
     x_hat = cache['x_hat']
     gamma = cache['gamma']
     var = cache['var']
-    eps = cache['eps']
+    eps = cache.get('eps', 1e-5)
 
     D = dy.shape[-1]
 
     # Backward affine
-    dgamma = np.sum(dy * x_hat, axis=tuple(range(dy.ndim - 1)))
-    dbeta = np.sum(dy, axis=tuple(range(dy.ndim - 1)))
+    axes = tuple(range(dy.ndim - 1))
+
+    dgamma = np.sum(dy * x_hat, axis=axes)
+    dbeta = np.sum(dy, axis=axes)
 
     dx_hat = dy * gamma
 
