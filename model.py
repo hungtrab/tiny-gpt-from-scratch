@@ -1286,7 +1286,8 @@ def transformer_block_forward(x, block_params):
 
     ln1 = layernorm_forward_affine(
         x,
-        **block_params['ln1']
+        **block_params['ln1'],
+        eps=1e-5
             )
 
     x_norm = ln1['y']
@@ -1344,7 +1345,8 @@ def transformer_block_forward(x, block_params):
 
     ln2 = layernorm_forward_affine(
         x1,
-        **block_params['ln2']
+        **block_params['ln2'],
+        eps=1e-5
             )
 
     ffn_params = block_params['ffn']
@@ -1521,8 +1523,19 @@ def stack_transformer_blocks(n_layers, d_model, n_heads, d_ff):
 
     return blocks
 
-# Step 141 - forward_through_all_blocks (not yet solved)
-# TODO: implement
+# Step 141 - forward_through_all_blocks
+def forward_through_all_blocks(x, blocks):
+    """Run x through every Transformer block in order, collecting caches."""
+    # TODO: thread x through each block in `blocks`, collecting per-block caches
+    caches = []
+
+    for block_params in blocks:
+        out = transformer_block_forward(x, block_params)
+
+        x = out['y']
+        caches.append(out['cache'])
+
+    return x, caches
 
 # Step 142 - backward_through_all_blocks (not yet solved)
 # TODO: implement
