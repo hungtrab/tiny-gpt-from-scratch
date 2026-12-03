@@ -1642,8 +1642,122 @@ def full_model_forward(x_ids, model_params):
 
     return lm_out['logits'], caches
 
-# Step 146 - full_model_backward (not yet solved)
-# TODO: implement
+# Step 146 - full_model_backward
+def full_model_backward(d_logits, caches, model_params):
+    """Propagate d_logits back through LM head, final LN, blocks, and embeddings.
+
+    Args:
+        d_logits: (B, T, V) gradient w.r.t. the model output
+        caches: nested dict from full_model_forward with keys
+                'emb', 'blocks', 'ln_f', 'lm_head'
+        model_params: nested dict matching the forward's parameter tree
+
+    Returns:
+        grads: nested dict mirroring model_params with keys
+               'tok_emb', 'pos_emb', 'blocks', 'ln_f': {'gamma', 'beta'},
+               'lm_head': {'w_lm', 'b_lm'}
+    """
+    # TODO: walk the forward chain in reverse, returning a grads tree shaped like model_params
+    def layernorm_backward_affine(d_y, cache):
+        """
+        Backward pass for LayerNorm with affine transformation.
+
+        Returns:
+            d_x, d_gamma, d_beta
+        """
+        x_hat = cache['x_hat']
+        var = cache['var']
+        gamma = cache['gamma']
+
+        D = x_hat.shape[-1]
+
+        # Gradients of affine parameters
+        d_gamma = np.sum(d_y * x_hat, axis=(0, 1))
+        d_beta = np.sum(d_y, axis=(0, 1))
+
+        # Gradient w.r.t. normalized input
+        d_x_hat = d_y * gamma
+
+        # Backward through normalization
+        inv_std = 1.0 / np.sqrt(var + 1e-5)
+
+        d_x = (inv_std / D) * (
+            D * d_x_hat
+            - np.sum(d_x_hat, axis=-1, keepdims=True)
+            - x_hat * np.sum(d_x_hat * x_hat, axis=-1, keepdims=True)
+        )
+
+        return d_x, d_gamma, d_beta
+    # =====================================
+    # 1. Backward through LM Head
+    # logits = x @ w_lm + b_lm
+    # =====================================
+    lm_cache = caches['lm_head']
+    x_lm = lm_cache['x']
+    w_lm = lm_cache['w_lm']
+
+    d_x_lm = d_logits @ w_lm.T
+
+    d_w_lm = (
+        x_lm.reshape(-1, x_lm.shape[-1]).T
+        @ d_logits.reshape(-1, d_logits.shape[-1])
+    )
+
+    d_b_lm = d_logits.sum(axis=(0, 1))
+
+    # =====================================
+    # 2. Backward through Final LayerNorm
+    # =====================================
+    d_x_ln, d_gamma_f, d_beta_f = layernorm_backward_affine(
+        d_x_lm,
+        caches['ln_f']
+    )
+
+    # =====================================
+    # 3. Backward through Transformer blocks
+    # =====================================
+    d_x_blocks, block_grads = backward_through_all_blocks(
+        d_x_ln,
+        caches['blocks'],
+        model_params['blocks']
+    )
+
+    # =====================================
+    # 4. Backward through embedding sum
+    # =====================================
+    d_emb = d_x_blocks
+
+    tok_cache = caches['emb']['tok_cache']
+    token_ids = tok_cache['token_ids']
+
+    # Token embedding gradient: scatter-add
+    d_tok_emb = np.zeros_like(model_params['tok_emb'])
+    np.add.at(d_tok_emb, token_ids, d_emb)
+
+    # Positional embedding gradient: sum over batch
+    seq_len = caches['emb']['seq_len']
+
+    d_pos_emb = np.zeros_like(model_params['pos_emb'])
+    d_pos_emb[:seq_len] = d_emb.sum(axis=0)
+
+    # =====================================
+    # 5. Assemble gradient tree
+    # =====================================
+    grads = {
+        'tok_emb': d_tok_emb,
+        'pos_emb': d_pos_emb,
+        'blocks': block_grads,
+        'ln_f': {
+            'gamma': d_gamma_f,
+            'beta': d_beta_f
+        },
+        'lm_head': {
+            'w_lm': d_w_lm,
+            'b_lm': d_b_lm
+        }
+    }
+
+    return grads
 
 # Step 147 - initialize_adam_moments (not yet solved)
 # TODO: implement
