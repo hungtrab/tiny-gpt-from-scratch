@@ -745,25 +745,32 @@ import numpy as np
 
 def layernorm_backward_full(dy, cache):
     """Full LayerNorm backward. Return {'dx', 'dgamma', 'dbeta'}."""
+    """Backward pass for LayerNorm with affine parameters."""
+
     x_hat = cache['x_hat']
     gamma = cache['gamma']
     var = cache['var']
     eps = cache['eps']
 
-    B, D = dy.shape
+    D = dy.shape[-1]
 
-    # 1. Backward affine: y = gamma * x_hat + beta
-    dgamma = np.sum(dy * x_hat, axis=0)
-    dbeta = np.sum(dy, axis=0)
+    # Backward affine
+    dgamma = np.sum(dy * x_hat, axis=tuple(range(dy.ndim - 1)))
+    dbeta = np.sum(dy, axis=tuple(range(dy.ndim - 1)))
+
     dx_hat = dy * gamma
 
-    # 2. Backward normalization (including variance and mean)
+    # Backward normalization
     inv_std = 1.0 / np.sqrt(var + eps)
 
     dx = (inv_std / D) * (
         D * dx_hat
-        - np.sum(dx_hat, axis=1, keepdims=True)
-        - x_hat * np.sum(dx_hat * x_hat, axis=1, keepdims=True)
+        - np.sum(dx_hat, axis=-1, keepdims=True)
+        - x_hat * np.sum(
+            dx_hat * x_hat,
+            axis=-1,
+            keepdims=True
+        )
     )
 
     return {
@@ -1901,7 +1908,7 @@ def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, 
         else:
             return param_tree
 
-    for step in range(1, n_steps + 1):
+    for step in range(n_steps):
 
         # 1. Sample mini-batch
         X, Y = get_batch(
@@ -1944,10 +1951,26 @@ def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, 
             d_logits, caches, params
         )
 
+        def check_finite(tree, path="root"):
+            if isinstance(tree, dict):
+                for k, v in tree.items():
+                    check_finite(v, f"{path}.{k}")
+
+            elif isinstance(tree, list):
+                for i, v in enumerate(tree):
+                    check_finite(v, f"{path}[{i}]")
+
+            elif isinstance(tree, np.ndarray):
+                if not np.all(np.isfinite(tree)):
+                    print("Non-finite gradient:", path)
+                    print("NaN:", np.isnan(tree).sum())
+                    print("Inf:", np.isinf(tree).sum())
+        check_finite(grads)
         # 5. Adam update
         params = update_tree(
             params, grads, m, v, step
         )
+        check_finite(params, "params")
 
         # 6. Record training loss
         history.append({
