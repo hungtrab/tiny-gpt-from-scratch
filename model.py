@@ -1634,11 +1634,14 @@ def full_model_forward(x_ids, model_params):
     )
 
     caches = {
-        'emb': emb_cache,
-        'blocks': block_caches,
-        'ln_f': ln_f_cache,
-        'lm_head': lm_out['cache']
-    }
+    'emb': {
+        'tok_cache': emb_cache,
+        'seq_len': seq_len
+    },
+    'blocks': block_caches,
+    'ln_f': ln_f_cache,
+    'lm_head': lm_out['cache']
+}
 
     return lm_out['logits'], caches
 
@@ -1833,8 +1836,126 @@ def adam_parameter_update(param, m_hat, v_hat, lr, eps):
     # TODO: return the updated parameter array of the same shape as param.
     return param - lr * m_hat / (np.sqrt(v_hat) + eps)
 
-# Step 154 - wire_full_training_loop (not yet solved)
-# TODO: implement
+# Step 154 - wire_full_training_loop
+def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, n_steps, lr, betas, eps):
+    """Run the full GPT training loop for n_steps and return (updated_params, history)."""
+    # TODO: drive sample-batch -> forward -> loss -> backward -> Adam-update for n_steps...
+    beta1, beta2 = betas
+
+    # Initialize Adam states
+    m, v = initialize_adam_moments(params)
+
+    rng = np.random.default_rng()
+    history = []
+
+    def update_tree(param_tree, grad_tree, m_tree, v_tree, t):
+        """Recursively apply Adam updates to nested dict/list parameter trees."""
+
+        if isinstance(param_tree, dict):
+            for key in param_tree:
+                param_tree[key] = update_tree(
+                    param_tree[key],
+                    grad_tree[key],
+                    m_tree[key],
+                    v_tree[key],
+                    t
+                )
+            return param_tree
+
+        elif isinstance(param_tree, list):
+            for i in range(len(param_tree)):
+                param_tree[i] = update_tree(
+                    param_tree[i],
+                    grad_tree[i],
+                    m_tree[i],
+                    v_tree[i],
+                    t
+                )
+            return param_tree
+
+        elif isinstance(param_tree, np.ndarray):
+            # Update first and second moments
+            m_new = adam_update_first_moment(
+                m_tree, grad_tree, beta1
+            )
+            v_new = adam_update_second_moment(
+                v_tree, grad_tree, beta2
+            )
+
+            # Bias correction
+            m_hat, v_hat = adam_bias_correction(
+                m_new, v_new, beta1, beta2, t
+            )
+
+            # Parameter update
+            param_new = adam_parameter_update(
+                param_tree, m_hat, v_hat, lr, eps
+            )
+
+            # Store updated moments
+            m_tree[...] = m_new
+            v_tree[...] = v_new
+
+            return param_new
+
+        else:
+            return param_tree
+
+    for step in range(1, n_steps + 1):
+
+        # 1. Sample mini-batch
+        X, Y = get_batch(
+            train_ids, block_size, batch_size, rng
+        )
+
+        # 2. Forward pass
+        logits, caches = full_model_forward(X, params)
+
+        # 3. Cross-entropy loss and gradient w.r.t. logits
+        B, T, V = logits.shape
+
+        # Numerically stable softmax
+        shifted_logits = logits - np.max(
+            logits, axis=-1, keepdims=True
+        )
+        exp_logits = np.exp(shifted_logits)
+        probs = exp_logits / np.sum(
+            exp_logits, axis=-1, keepdims=True
+        )
+
+        # Cross-entropy
+        log_probs = shifted_logits - np.log(
+            np.sum(exp_logits, axis=-1, keepdims=True)
+        )
+        loss = -np.mean(
+            log_probs[np.arange(B)[:, None],
+                      np.arange(T)[None, :], Y]
+        )
+
+        # Gradient of cross-entropy w.r.t. logits
+        d_logits = probs.copy()
+        batch_indices = np.arange(B)[:, None]
+        time_indices = np.arange(T)[None, :]
+        d_logits[batch_indices, time_indices, Y] -= 1
+        d_logits /= (B * T)
+
+        # 4. Backward pass
+        grads = full_model_backward(
+            d_logits, caches, params
+        )
+
+        # 5. Adam update
+        params = update_tree(
+            params, grads, m, v, step
+        )
+
+        # 6. Record training loss
+        history.append({
+            'step': step,
+            'train_loss': float(loss)
+        })
+
+    return params, history
 
 # Step 155 - logging_and_validation_loss (not yet solved)
 # TODO: implement
