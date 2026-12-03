@@ -1926,20 +1926,20 @@ def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, 
             d_logits, caches, params
         )
 
-        def check_finite(tree, path="root"):
-            if isinstance(tree, dict):
-                for k, v in tree.items():
-                    check_finite(v, f"{path}.{k}")
+        # def check_finite(tree, path="root"):
+        #     if isinstance(tree, dict):
+        #         for k, v in tree.items():
+        #             check_finite(v, f"{path}.{k}")
 
-            elif isinstance(tree, list):
-                for i, v in enumerate(tree):
-                    check_finite(v, f"{path}[{i}]")
+        #     elif isinstance(tree, list):
+        #         for i, v in enumerate(tree):
+        #             check_finite(v, f"{path}[{i}]")
 
-            elif isinstance(tree, np.ndarray):
-                if not np.all(np.isfinite(tree)):
-                    print("Non-finite gradient:", path)
-                    print("NaN:", np.isnan(tree).sum())
-                    print("Inf:", np.isinf(tree).sum())
+        #     elif isinstance(tree, np.ndarray):
+        #         if not np.all(np.isfinite(tree)):
+        #             print("Non-finite gradient:", path)
+        #             print("NaN:", np.isnan(tree).sum())
+        #             print("Inf:", np.isinf(tree).sum())
         # check_finite(grads)
         # 5. Adam update
         params = update_tree(
@@ -1955,8 +1955,46 @@ def wire_full_training_loop(params, train_ids, val_ids, block_size, batch_size, 
 
     return params, history
 
-# Step 155 - logging_and_validation_loss (not yet solved)
-# TODO: implement
+# Step 155 - logging_and_validation_loss
+def logging_and_validation_loss(params, val_ids, block_size, batch_size, n_eval_batches):
+    """Estimate validation cross-entropy loss by averaging over several batches."""
+    # TODO: sample n_eval_batches from val_ids and average the per-batch cross-entropy loss
+    rng = np.random.default_rng(42)
+    losses = []
+
+    for _ in range(n_eval_batches):
+        # 1. Sample validation batch
+        X, Y = get_batch(
+            val_ids, block_size, batch_size, rng
+        )
+
+        # 2. Forward pass
+        logits, _ = full_model_forward(X, params)
+
+        B, T, V = logits.shape
+
+        # 3. Stable softmax / log-softmax
+        shifted_logits = logits - np.max(
+            logits, axis=-1, keepdims=True
+        )
+
+        exp_logits = np.exp(shifted_logits)
+        sum_exp = np.sum(exp_logits, axis=-1, keepdims=True)
+
+        log_probs = shifted_logits - np.log(sum_exp)
+
+        # 4. Cross-entropy against target IDs
+        batch_indices = np.arange(B)[:, None]
+        time_indices = np.arange(T)[None, :]
+
+        loss = -np.mean(
+            log_probs[batch_indices, time_indices, Y]
+        )
+
+        losses.append(loss)
+
+    # 5. Average across evaluation batches
+    return float(np.mean(losses))
 
 # Step 156 - encode_prompt (not yet solved)
 # TODO: implement
