@@ -1424,10 +1424,12 @@ def transformer_block_backward(d_y, cache, block_params):
     )
 
     # Backward through LN2
-    d_ffn_ln, d_gamma2, d_beta2 = layernorm_backward_affine(
-        d_ffn_z,
-        ffn_branch['ln_cache']
-    )
+
+
+    ln2_grads = layernorm_backward_full(d_ffn_z, ffn_branch['ln_cache'])
+    d_ffn_ln = ln2_grads['dx']
+    d_gamma2 = ln2_grads['dgamma']
+    d_beta2 = ln2_grads['dbeta']
 
     # Residual skip + sublayer gradient
     d_h1 = d_y + d_ffn_ln
@@ -1445,10 +1447,10 @@ def transformer_block_backward(d_y, cache, block_params):
     )
 
     # Backward through LN1
-    d_attn_ln, d_gamma1, d_beta1 = layernorm_backward_affine(
-        d_attn_z,
-        attn_branch['ln_cache']
-    )
+    ln1_grads = layernorm_backward_full(d_attn_z, attn_branch['ln_cache'])
+    d_attn_ln = ln1_grads['dx']
+    d_gamma1 = ln1_grads['dgamma']
+    d_beta1 = ln1_grads['dbeta']
 
     # Residual skip + sublayer gradient
     d_x = d_h1 + d_attn_ln
@@ -1668,36 +1670,6 @@ def full_model_backward(d_logits, caches, model_params):
                'lm_head': {'w_lm', 'b_lm'}
     """
     # TODO: walk the forward chain in reverse, returning a grads tree shaped like model_params
-    def layernorm_backward_affine(d_y, cache):
-        """
-        Backward pass for LayerNorm with affine transformation.
-
-        Returns:
-            d_x, d_gamma, d_beta
-        """
-        x_hat = cache['x_hat']
-        var = cache['var']
-        gamma = cache['gamma']
-
-        D = x_hat.shape[-1]
-
-        # Gradients of affine parameters
-        d_gamma = np.sum(d_y * x_hat, axis=(0, 1))
-        d_beta = np.sum(d_y, axis=(0, 1))
-
-        # Gradient w.r.t. normalized input
-        d_x_hat = d_y * gamma
-
-        # Backward through normalization
-        inv_std = 1.0 / np.sqrt(var + 1e-5)
-
-        d_x = (inv_std / D) * (
-            D * d_x_hat
-            - np.sum(d_x_hat, axis=-1, keepdims=True)
-            - x_hat * np.sum(d_x_hat * x_hat, axis=-1, keepdims=True)
-        )
-
-        return d_x, d_gamma, d_beta
     # =====================================
     # 1. Backward through LM Head
     # logits = x @ w_lm + b_lm
@@ -1718,10 +1690,11 @@ def full_model_backward(d_logits, caches, model_params):
     # =====================================
     # 2. Backward through Final LayerNorm
     # =====================================
-    d_x_ln, d_gamma_f, d_beta_f = layernorm_backward_affine(
-        d_x_lm,
-        caches['ln_f']
-    )
+    ln_f_grads = layernorm_backward_full(d_x_lm, caches['ln_f'])
+
+    d_x_ln = ln_f_grads['dx']
+    d_gamma_f = ln_f_grads['dgamma']
+    d_beta_f = ln_f_grads['dbeta']
 
     # =====================================
     # 3. Backward through Transformer blocks
